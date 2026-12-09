@@ -1,8 +1,8 @@
 {
   "name": "RapidBootWiFi",
-  "version": "1.3.1",
-  "description": "A lightweight library for ESP32/ESP8266 that handles 3-rapid-boot WiFi resets, LittleFS boot counting, and WiFiManager setup.",
-  "keywords": ["wifi", "wifimanager", "boot-counter", "littlefs", "reset", "esp32", "esp8266"],
+  "version": "2.0.0",
+  "description": "Zero-dependency, ultra-low-RAM WiFi provisioning and dual-stage rapid-boot reset library for ESP32 & ESP8266 with a modern PROGMEM Captive Portal.",
+  "keywords": ["wifi", "captive-portal", "boot-counter", "nvs", "preferences", "littlefs", "reset", "esp32", "esp8266"],
   "authors": [
     {
       "name": "Idlan Zafran Mohd Zaidie",
@@ -18,8 +18,5 @@
   "platforms": [
     "espressif32",
     "espressif8266"
-  ],
-  "dependencies": {
-      "tzapu/WiFiManager": "^2.0.16-rc.2"
-  }
+  ]
 }

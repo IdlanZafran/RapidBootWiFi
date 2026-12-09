@@ -1,38 +1,42 @@
-
 # RapidBootWiFi ⚡
 
 **By [Idlan Zafran Mohd Zaidie](https://github.com/IdlanZafran)**
 
 [![Follow](https://img.shields.io/github/followers/IdlanZafran?label=Follow%20Me&style=social)](https://github.com/IdlanZafran)
-
-[![Version](https://img.shields.io/badge/version-1.3.1-blue.svg)](https://github.com/IdlanZafran/RapidBootWiFi)
+[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://github.com/IdlanZafran/RapidBootWiFi)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Dependencies: Zero](https://img.shields.io/badge/dependencies-ZERO-brightgreen.svg)](https://github.com/IdlanZafran/RapidBootWiFi)
 
 _If you like this project, don’t forget to:_
+
 - _⭐ Star this repository_
 - _👤 Follow my GitHub for future updates_
 
+---
+
 # Overview
 
-A robust, zero-boilerplate library for ESP32 and ESP8266. It handles WiFi provisioning via a Captive Portal and provides a physical **Dual-Stage Factory Reset** mechanism via rapid power-cycling.
+**RapidBootWiFi v2.0.0** is a **zero-dependency**, ultra-low-RAM WiFi provisioning and physical **Dual-Stage Rapid-Boot Reset** library for **ESP32** and **ESP8266**.
 
------
+Completely rebuilt from the ground up with **no `WiFiManager` or external library dependencies**, it features a modern dark-themed Captive Portal stored in Flash (`PROGMEM`), native ESP32 NVS (`Preferences`) storage, lazy-allocated server resources, and a non-blocking boot window for instant device startup.
 
-# Features
+---
 
-  - ⚡ **Manual Stage Control** Split logic allows you to trigger LED feedback the millisecond the device boots, *before* WiFi connection delays.
-  - 📡 **Built-in WiFiManager** Automatically spins up an Access Point if no known WiFi is found.
-  - 🔄 **Dual-Stage Rapid-Boot Detection** - **3 Boots:** Wipe WiFi credentials.
-      - **5 Boots:** Full Factory Reset (formats LittleFS).
-  - 🔘 **Magic Button Support** Trigger the portal via a physical button without losing saved credentials.
-  - 💾 **Auto-Save Parameters** Handles custom HTML parameters (API Keys, MQTT IPs) and saves them to flash automatically.
-  - 🔁 **Auto-Reconnect** Non-blocking background keep-alive.
+# What's New in v2.0.0
 
------
+- 🚀 **Zero External Dependencies** — Built directly on native `WebServer` / `ESP8266WebServer` and `DNSServer`. No `WiFiManager`, no `ArduinoJson`.
+- 🎨 **Modern Captive Portal UI ("by Idlan Zafran")** — Mobile-first dark glassmorphic UI with live WiFi scanning, SVG signal-strength bars, password visibility toggle, dynamic custom parameter fields, device diagnostics, and a collapsible Danger Zone.
+- 🧠 **Ultra-Low RAM Footprint**
+   - Entire UI is stored in `PROGMEM` (**0 bytes** static RAM).
+   - `WebServer` & `DNSServer` are **lazy-allocated** only while the portal is open and freed immediately afterward.
+   - **ESP32 uses native NVS (`Preferences.h`)** instead of mounting `LittleFS`, saving 4–16 KB of RAM and providing built-in flash wear-leveling. (ESP8266 automatically falls back to `LittleFS`.)
+   - `WiFi.scanDelete()` frees scan buffers immediately after each scan.
+- ⚡ **Non-Blocking Boot Window** — `setup()` completes in milliseconds so time-critical hardware (smart doors, relays, sensors) works instantly while `loop()` clears the boot counter after 3 seconds. Optional blocking mode (`setBlockingBootWindow(true)`) is still available.
+- 🔔 **Event Callbacks** — Hook into `onBootWindowCleared`, `onPortalStart`, and `onConfigSaved`.
 
-# Quick Start (LED Feedback Mode)
+---
 
-This is the recommended way to use the library to ensure users see visual confirmation of their "rapid boots."
+# Quick Start
 
 ```cpp
 #include <Arduino.h>
@@ -40,88 +44,72 @@ This is the recommended way to use the library to ensure users see visual confir
 
 void setup() {
   Serial.begin(115200);
-  
-  // 1. Initialize & Increment (Stage 1)
-  // This happens instantly. No WiFi delays yet.
-  myWiFi.begin(); 
 
-  // 2. Visual Feedback
-  // Peek at the count to light up LEDs
+  // 1. Configure before begin()
+  myWiFi.setAPName("Smart_Device_Setup");
+  myWiFi.setTimeout(3000);
+  myWiFi.setBootThresholds(3, 5);
+  myWiFi.addParameter("api_key", "Cloud API Key", "DEFAULT_KEY", 32);
+
+  myWiFi.setOnBootWindowCleared([]() {
+    digitalWrite(14, LOW); digitalWrite(12, LOW); digitalWrite(13, LOW);
+  });
+
+  // 2. Stage 1: Increment boot count & check reset thresholds
+  myWiFi.begin();
+
+  // 3. Instant LED feedback
   int count = myWiFi.getCurrentBootCount();
-  if (count >= 1) digitalWrite(14, HIGH); // LED 1
-  if (count >= 2) digitalWrite(12, HIGH); // LED 2
-  if (count >= 3) digitalWrite(13, HIGH); // LED 3 (WiFi Reset Triggered!)
+  if (count >= 1) digitalWrite(14, HIGH);
+  if (count >= 2) digitalWrite(12, HIGH);
+  if (count >= 3) digitalWrite(13, HIGH);
 
-  // 3. Connect (Stage 2)
-  // Now handle the 3-second 'waiting room' and WiFi connection
-  myWiFi.connect(); 
-  
-  // Clear LEDs after successful boot
-  digitalWrite(14, LOW); digitalWrite(12, LOW); digitalWrite(13, LOW);
+  // 4. Stage 2: Connect (non-blocking) or open portal if reset occurred
+  myWiFi.connect();
 }
 
 void loop() {
-  myWiFi.loop(); 
+  myWiFi.loop();
 }
 ```
 
------
+---
 
 # API Reference
 
-### `myWiFi.begin()`
+### Core Lifecycle
 
-Initializes LittleFS and **increments the boot counter immediately**. Call this at the very top of `setup()` to get instant access to the boot count.
+| Method         | Description                                                                                                                                                                                 |
+| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `begin()`      | Initializes NVS/LittleFS, increments boot counter, checks reset thresholds, and loads saved custom parameters.                                                                              |
+| `connect()`    | Opens the Captive Portal if a reset occurred (or if `setAutoPortalOnNoCreds(true)` and no credentials exist); otherwise starts non-blocking STA WiFi connection and begins the boot window. |
+| `loop()`       | Clears the boot counter once the timeout window elapses and handles non-blocking WiFi auto-reconnect.                                                                                       |
+| `openPortal()` | Force-opens the Captive Portal on demand (ideal for a physical setup button).                                                                                                               |
 
-### `myWiFi.connect()`
+### Configuration
 
-The "Blocking" stage.
+| Method                         | Description                                                            | Default                |
+| :----------------------------- | :--------------------------------------------------------------------- | :--------------------- |
+| `setAPName(str)`               | Name of the Setup WiFi Hotspot                                         | `"Smart_Device_Setup"` |
+| `setAPPassword(str)`           | Optional WPA2 password (min 8 chars; `nullptr` = open)                 | `nullptr`              |
+| `setTimeout(ms)`               | Rapid-boot detection window duration                                   | `3000`                 |
+| `setPortalTimeout(sec)`        | Captive portal inactivity timeout (0 = never)                          | `180`                  |
+| `setReconnectInterval(ms)`     | Background WiFi reconnect interval (0 = disabled)                      | `10000`                |
+| `setBootThresholds(w, f)`      | Boot counts for WiFi reset and Factory reset                           | `3, 5`                 |
+| `setBlockingBootWindow(bool)`  | Wait inside `connect()` (`true`) or non-blocking in `loop()` (`false`) | `false`                |
+| `setAutoPortalOnNoCreds(bool)` | Auto-open portal when no WiFi credentials are saved                    | `false`                |
+| `setDebug(bool)`               | Enable/disable Serial debug logs                                       | `true`                 |
 
-1.  Checks if the boot count hit the reset thresholds.
-2.  Attempts to connect to WiFi (or starts the Captive Portal).
-3.  **Waits for the Timeout Period** (default 3s). If the device stays powered on for this duration, the boot counter resets to 0.
+### Parameters, Status & Callbacks
 
-### `myWiFi.getCurrentBootCount()`
+- `addParameter(id, label, defaultValue, maxLength)` — Register a custom parameter (auto-persisted to NVS/LittleFS).
+- `getParameterValue(id)` — Retrieve the persisted parameter value.
+- `setParameterValue(id, value)` — Programmatically update and persist a parameter.
+- `getCurrentBootCount()`, `wasWiFiReset()`, `wasFactoryReset()`, `isConnected()`, `isBootWindowActive()`, `getSavedSSID()`
+- `resetWiFi()`, `factoryReset()`
+- `setOnBootWindowCleared(cb)`, `setOnPortalStart(cb)`, `setOnConfigSaved(cb)`
 
-Returns the current session's boot count (1, 2, 3, etc.). Use this to drive your LED or Buzzer UI.
-
-### `myWiFi.wasWiFiReset()`
-
-Returns `true` if the current boot resulted in a WiFi or Factory reset. Useful for running post-reset initialization code.
-
-### `myWiFi.openPortal()`
-
-Force-launches the Captive Portal. Useful for "Setup Buttons." It includes a "Danger Zone" field; typing **YES** into it will wipe all saved parameters.
-
-### `myWiFi.loop()`
-
-Keep-alive function. Place in `loop()` to handle auto-reconnections.
-
------
-
-# Configuration
-
-*Call these before `myWiFi.begin()`*
-
-| Method | Description | Default |
-| :--- | :--- | :--- |
-| `setAPName(str)` | Name of the Setup Hotspot | `Smart_Device_Setup` |
-| `setTimeout(ms)` | The "Waiting Room" window duration | `3000` |
-| `setBootThresholds(w, f)` | Thresholds for WiFi and Factory reset | `3, 5` |
-
------
-
-# Parameter Management
-
-```cpp
-// Add a parameter (saved to LittleFS automatically)
-myWiFi.addParameter("api_key", "Cloud API Key", "DEFAULT_KEY", 32);
-
-// Retrieve the value anywhere in your code
-const char* key = myWiFi.getParameterValue("api_key");
-```
-
------
+---
 
 # Installation
 
